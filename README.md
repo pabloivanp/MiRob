@@ -8,7 +8,7 @@ MiRob es una app para controlar tu consumo diario de calorías y no pasarte con 
 - **Anillo del día:** calorías consumidas frente al límite, con un punto que marca dónde deberías ir a esta hora. Verde si vas bien, amarillo si vas sobre el ritmo, rojo si pasaste el límite.
 - **Anotar comidas:** desde una lista de alimentos comunes en Chile, escribiendo cualquier alimento con sus calorías, con una foto, o contándole a Gemini qué comiste con tus palabras.
 - **Te caben hoy:** alimentos de la lista que caben en lo que te queda, primero los de más proteína cuando te falta.
-- **Energía gastada:** anota tus calorías activas a mano o importa el CSV de actividades de Garmin Connect. Si quieres, se suman a tu límite del día.
+- **Energía gastada:** anota tus calorías activas a mano o importa tus actividades de Garmin, Strava o TrainingPeaks. Si quieres, se suman a tu límite del día.
 - **Peso y semana:** registro de peso y un gráfico de los últimos 7 días.
 - **Respaldo:** guarda y carga un archivo con tus datos, para cambiar de teléfono sin perder nada.
 
@@ -23,12 +23,13 @@ Como MiRob es una página sin servidor, cada persona usa su propia clave de Gemi
 
 La clave queda guardada solo en tu teléfono y no entra en los respaldos. Cada foto o texto viaja directo de tu teléfono a Google. Con la clave gratuita, Google puede usar lo que envías para mejorar sus productos. El resultado es una estimación: MiRob te deja revisar y corregir los números antes de anotar.
 
-## Garmin
+## Gasto de energía: Garmin, Strava y TrainingPeaks
 
-MiRob no se conecta directo a Garmin Connect. Garmin solo da esa conexión a empresas aprobadas en su programa de desarrolladores, y exige un servidor que reciba los datos. MiRob es una página sin servidor, así que por ahora hay dos caminos:
+MiRob no se conecta directo a estas cuentas. Garmin y TrainingPeaks solo dan conexión a empresas aprobadas, y Strava exige una clave secreta que no puede ir en una página pública sin servidor. Lo que sí funciona es descargar las actividades y elegir el archivo en MiRob (⌚ Importar). Se suman las calorías de cada día.
 
-1. En la app Garmin Connect, mira tus "Calorías activas" del día y anótalas en MiRob.
-2. En connect.garmin.com, ve a Actividades › Todas las actividades › Exportar CSV, y elige ese archivo en MiRob. Se suman las calorías de las actividades de cada día.
+- **Garmin Connect:** en connect.garmin.com, Actividades › Todas las actividades › Exportar CSV. También puedes anotar a mano tus "Calorías activas".
+- **Strava:** en strava.com, Ajustes › Mi cuenta › Descargar tu cuenta, y elige el archivo `activities.csv` del .zip que llega por correo. Para una sola actividad con GPS, agrega `/export_tcx` a su dirección y elige el `.tcx`. Strava deja vacías las calorías de algunas actividades; esas no se suman.
+- **TrainingPeaks:** en trainingpeaks.com, Settings › Export Data › Workout Summary. Si un entrenamiento no trae calorías, se usa su energía en kJ como estimación (1 kJ ≈ 1 kcal, válido sobre todo en bicicleta con potenciómetro).
 
 ## Instalar en el teléfono
 

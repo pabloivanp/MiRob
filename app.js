@@ -576,16 +576,16 @@
     if (ej && r.activas > 0) {
       card.append(
         h('span', { class: 'v' }, n0(r.activas), h('small', { text: ' kcal en ejercicio' })),
-        h('p', { class: 'cap', style: 'margin-top:6px', text: ej.fuente === 'garmin' ? 'Importado desde Garmin' + (ej.actividades && ej.actividades.length ? ': ' + ej.actividades.map((a) => a.nombre).join(', ') : '') : 'Anotado a mano' })
+        h('p', { class: 'cap', style: 'margin-top:6px', text: ej.fuente && ej.fuente !== 'manual' ? 'Importado desde ' + (NOMBRES_FUENTE[ej.fuente] || 'un archivo') + (ej.actividades && ej.actividades.length ? ': ' + ej.actividades.map((a) => a.nombre + (a.estimado ? ' (estimado por kJ)' : '')).join(', ') : '') : 'Anotado a mano' })
       );
       if (!S.perfil.sumar_ejercicio) card.append(h('p', { class: 'cap', text: 'No se suma a tu límite. Puedes cambiarlo en Ajustes.' }));
     } else {
-      card.append(h('p', { class: 'cap', style: 'font-size:15px', text: 'Anota lo que gastaste entrenando, o tráelo desde Garmin.' }));
+      card.append(h('p', { class: 'cap', style: 'font-size:15px', text: 'Anota lo que gastaste entrenando, o tráelo desde Garmin, Strava o TrainingPeaks.' }));
     }
     card.append(
       h('div', { class: 'row', style: 'margin-top:12px' },
         h('button', { class: 'btn soft', type: 'button', onclick: abrirEnergia }, '✍️ Anotar'),
-        h('button', { class: 'btn soft', type: 'button', onclick: abrirGarmin }, '⌚ Desde Garmin')
+        h('button', { class: 'btn soft', type: 'button', onclick: abrirImportar }, '⌚ Importar')
       )
     );
     return card;
@@ -615,39 +615,6 @@
     setTimeout(() => inp.focus(), 50);
   }
 
-  function abrirGarmin() {
-    const file = h('input', { type: 'file', accept: '.csv,text/csv,text/plain', hidden: true });
-    const msg = h('p', { class: 'cap' });
-    file.addEventListener('change', () => {
-      const f = file.files && file.files[0];
-      if (!f) return;
-      const lector = new FileReader();
-      lector.onload = () => {
-        const res = importarGarminCSV(String(lector.result || ''));
-        if (res.error) { msg.className = 'cap msg-bad'; msg.textContent = res.error; return; }
-        guardar();
-        cerrarHoja();
-        render();
-        aviso('Importé ' + res.actividades + ' actividades de ' + res.dias + (res.dias === 1 ? ' día.' : ' días.'));
-      };
-      lector.onerror = () => { msg.className = 'cap msg-bad'; msg.textContent = 'No pude leer el archivo.'; };
-      lector.readAsText(f);
-    });
-    abrirHoja('Traer tu gasto desde Garmin',
-      h('p', { class: 'cap', style: 'font-size:15px', text: 'Garmin no deja que apps como MiRob se conecten directo a tu cuenta sin un servidor aprobado por ellos. Mientras tanto, puedes traer tus actividades con un archivo:' }),
-      h('ol', { class: 'cap', style: 'font-size:15px;padding-left:20px;margin:0;display:flex;flex-direction:column;gap:6px' },
-        h('li', { text: 'Entra a connect.garmin.com desde el navegador (en el teléfono, pide la versión de escritorio).' }),
-        h('li', { text: 'Ve a Actividades › Todas las actividades.' }),
-        h('li', { text: 'Toca “Exportar CSV” y guarda el archivo.' }),
-        h('li', { text: 'Vuelve aquí y elige ese archivo.' })
-      ),
-      h('button', { class: 'btn green wide', type: 'button', onclick: () => file.click() }, '📄 Elegir archivo de Garmin'),
-      file,
-      msg,
-      h('p', { class: 'cap', text: 'Se suman las calorías de las actividades de cada día. Si prefieres, anota a mano tus “Calorías activas” desde la app Garmin Connect.' })
-    );
-  }
-
   function normalizar(t) {
     return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^\ufeff/, '').trim();
   }
@@ -672,6 +639,57 @@
     if (campo || fila.length) { fila.push(campo); filas.push(fila); }
     return filas.filter((f) => f.some((x) => String(x).trim() !== ''));
   }
+  const NOMBRES_FUENTE = { garmin: 'Garmin', strava: 'Strava', trainingpeaks: 'TrainingPeaks', archivo: 'un archivo' };
+
+  function abrirImportar() {
+    const file = h('input', { type: 'file', accept: '.csv,.tcx,text/csv,text/plain,application/xml,text/xml', multiple: true, hidden: true });
+    const msg = h('p', { class: 'cap' });
+    file.addEventListener('change', async () => {
+      const archivos = Array.from(file.files || []);
+      if (!archivos.length) return;
+      const textos = [];
+      try {
+        for (const f of archivos.slice(0, 50)) textos.push({ nombre: f.name || '', texto: await f.text() });
+      } catch (e) {
+        msg.className = 'cap msg-bad'; msg.textContent = 'No pude leer el archivo.';
+        return;
+      }
+      const res = importarArchivos(textos);
+      if (res.error) { msg.className = 'cap msg-bad'; msg.textContent = res.error; return; }
+      guardar();
+      cerrarHoja();
+      render();
+      aviso('Importé ' + res.actividades + (res.actividades === 1 ? ' actividad' : ' actividades') + ' de ' + NOMBRES_FUENTE[res.fuente] + ' (' + res.dias + (res.dias === 1 ? ' día).' : ' días).'));
+    });
+    const pasos = (titulo, items) => h('details', { class: 'card', style: 'padding:14px' },
+      h('summary', { style: 'font-weight:600;font-size:15px', text: titulo }),
+      h('ol', { class: 'cap', style: 'font-size:14px;padding-left:20px;margin:10px 0 0;display:flex;flex-direction:column;gap:6px' }, items.map((t) => h('li', { text: t })))
+    );
+    abrirHoja('Traer tu gasto de energía',
+      h('p', { class: 'cap', style: 'font-size:15px', text: 'Garmin, Strava y TrainingPeaks no dejan que una app sin servidor como MiRob se conecte directo a tu cuenta. Lo que sí funciona es descargar tus actividades desde esas apps y elegir el archivo aquí. MiRob suma las calorías de cada día.' }),
+      pasos('⌚ Garmin Connect', [
+        'Entra a connect.garmin.com desde el navegador (en el teléfono, pide la versión de escritorio).',
+        'Ve a Actividades › Todas las actividades y toca “Exportar CSV”.',
+        'Vuelve aquí y elige ese archivo.'
+      ]),
+      pasos('🟧 Strava', [
+        'En strava.com, ve a Ajustes › Mi cuenta › Descargar tu cuenta › Comenzar, y pide la descarga.',
+        'Strava te manda un correo con un archivo .zip; puede tardar unas horas.',
+        'Abre el .zip y elige aquí el archivo activities.csv.',
+        'Para una sola actividad: ábrela en strava.com, agrega /export_tcx al final de la dirección y elige aquí ese archivo .tcx (solo actividades con GPS).'
+      ]),
+      pasos('🔵 TrainingPeaks', [
+        'En trainingpeaks.com, toca tu nombre › Settings › Export Data.',
+        'Elige “Workout Summary”, un período de hasta 12 meses, y toca Export.',
+        'Elige aquí ese archivo .csv. Si un entrenamiento no trae calorías, MiRob usa su energía en kJ como estimación (sirve sobre todo en bicicleta con potenciómetro).'
+      ]),
+      h('button', { class: 'btn green wide', type: 'button', onclick: () => file.click() }, '📄 Elegir archivo (.csv o .tcx)'),
+      file,
+      msg,
+      h('p', { class: 'cap', text: 'Si importas un día que ya tenía ejercicio, ese día se reemplaza por lo del archivo. También puedes anotar a mano tus “Calorías activas”.' })
+    );
+  }
+
   function numeroGarmin(txt) {
     const t = String(txt || '').trim();
     if (!t || t === '--') return null;
@@ -679,18 +697,31 @@
     const v = Number(t.replace(',', '.'));
     return isFinite(v) ? v : null;
   }
+  const MESES = { jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
   function fechaGarmin(txt) {
     const t = String(txt || '').trim();
     let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (m) return m[1] + '-' + m[2] + '-' + m[3];
     m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
     if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    const n = normalizar(t);
+    m = n.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/); // Dec 24, 2026
+    if (m && MESES[m[1]]) return m[3] + '-' + String(MESES[m[1]]).padStart(2, '0') + '-' + m[2].padStart(2, '0');
+    m = n.match(/^(\d{1,2})\s+(?:de\s+)?([a-z]{3})[a-z]*\.?\s+(?:de\s+)?(\d{4})/); // 24 dic 2026
+    if (m && MESES[m[2]]) return m[3] + '-' + String(MESES[m[2]]).padStart(2, '0') + '-' + m[1].padStart(2, '0');
     return null;
   }
-  function importarGarminCSV(texto) {
+  function detectarFuente(cab) {
+    if (cab.includes('workoutday')) return 'trainingpeaks';
+    if (cab.some((c) => /^(activity id|id de actividad)$/.test(c))) return 'strava';
+    if (cab.some((c) => /^(favorito|favorite)$/.test(c))) return 'garmin';
+    return 'archivo';
+  }
+  function leerCSVActividades(texto) {
     const filas = partirCSV(texto);
-    if (filas.length < 2) return { error: 'El archivo está vacío o no es un CSV de Garmin.' };
+    if (filas.length < 2) return { error: 'El archivo está vacío o no es un archivo de actividades.' };
     const cab = filas[0].map(normalizar);
+    const fuente = detectarFuente(cab);
     const buscar = (pruebas) => {
       for (const p of pruebas) {
         const i = cab.findIndex((c) => p.test(c));
@@ -698,28 +729,79 @@
       }
       return -1;
     };
-    const iFecha = buscar([/^fecha$/, /^date$/, /^start time$/, /^hora de inicio$/, /fecha/, /date/]);
-    const iKcal = buscar([/^calorias$/, /^calories$/, /^kcal$/, /calori/]);
-    const iNombre = buscar([/^titulo$/, /^title$/, /^nombre$/, /^tipo de actividad$/, /^activity type$/]);
-    if (iFecha < 0 || iKcal < 0) return { error: 'No encontré las columnas de fecha y calorías. Exporta el CSV desde “Todas las actividades” en Garmin Connect.' };
-    const porDia = {};
-    let total = 0;
+    const iFecha = buscar([/^workoutday$/, /^fecha$/, /^date$/, /^activity date$/, /^fecha de la actividad$/, /^start time$/, /^hora de inicio$/, /fecha/, /date/]);
+    const iKcal = buscar([/^calorias$/, /^calories$/, /^kcal$/, /^calorias \(kcal\)$/, /calori/]);
+    const iKj = buscar([/^energy$/, /^energia$/, /^energy \(kj\)$/, /kilojoule/]);
+    const iNombre = buscar([/^title$/, /^titulo$/, /^activity name$/, /^nombre de la actividad$/, /^nombre$/, /^workouttype$/, /^tipo de actividad$/, /^activity type$/]);
+    if (iFecha < 0 || (iKcal < 0 && iKj < 0)) return { error: 'No encontré las columnas de fecha y calorías. Revisa que sea el archivo de actividades de Garmin, Strava o TrainingPeaks.' };
+    const actividades = [];
     filas.slice(1).forEach((f) => {
       const fecha = fechaGarmin(f[iFecha]);
-      const kcal = numeroGarmin(f[iKcal]);
+      let kcal = iKcal >= 0 ? numeroGarmin(f[iKcal]) : null;
+      let estimado = false;
+      if ((kcal == null || kcal <= 0) && iKj >= 0) {
+        const kj = numeroGarmin(f[iKj]);
+        if (kj != null && kj > 0) { kcal = kj; estimado = true; } // en bicicleta, 1 kJ de trabajo ≈ 1 kcal gastada
+      }
       if (!fecha || kcal == null || kcal <= 0 || kcal > 15000) return;
-      if (!porDia[fecha]) porDia[fecha] = { activas: 0, actividades: [] };
-      porDia[fecha].activas += kcal;
-      porDia[fecha].actividades.push({ nombre: iNombre >= 0 ? String(f[iNombre] || 'Actividad').trim().slice(0, 60) : 'Actividad', kcal: Math.round(kcal) });
-      total++;
+      actividades.push({ fecha, nombre: (iNombre >= 0 ? String(f[iNombre] || '').trim() : '') || 'Actividad', kcal, estimado });
+    });
+    return { fuente, actividades };
+  }
+  function leerTCX(texto) {
+    let doc;
+    try {
+      doc = new DOMParser().parseFromString(texto, 'application/xml');
+    } catch (e) {
+      return { error: 'No pude leer el archivo .tcx.' };
+    }
+    if (!doc || doc.getElementsByTagName('parsererror').length) return { error: 'No pude leer el archivo .tcx.' };
+    const porNombre = (el, nombre) => Array.from(el.getElementsByTagName('*')).filter((n) => n.localName === nombre);
+    const actividades = [];
+    porNombre(doc, 'Activity').forEach((act) => {
+      const vueltas = porNombre(act, 'Lap');
+      let kcal = 0;
+      vueltas.forEach((v) => {
+        const c = Array.from(v.children).find((n) => n.localName === 'Calories');
+        kcal += c ? Number(c.textContent) || 0 : 0;
+      });
+      const idEl = Array.from(act.children).find((n) => n.localName === 'Id');
+      const inicio = (idEl && idEl.textContent) || (vueltas[0] && vueltas[0].getAttribute('StartTime')) || '';
+      const d = new Date(inicio.trim());
+      if (!kcal || isNaN(d.getTime())) return;
+      const deporte = act.getAttribute('Sport') || 'Actividad';
+      const nombres = { Running: 'Carrera', Biking: 'Bicicleta', Other: 'Actividad' };
+      actividades.push({ fecha: claveDia(d), nombre: nombres[deporte] || deporte, kcal, estimado: false });
+    });
+    if (!actividades.length) return { error: 'El archivo .tcx no trae calorías.' };
+    const t = texto.slice(0, 4000).toLowerCase();
+    return { fuente: t.includes('strava') ? 'strava' : t.includes('garmin') ? 'garmin' : t.includes('trainingpeaks') ? 'trainingpeaks' : 'archivo', actividades };
+  }
+  function importarArchivos(lista) {
+    let todas = [], fuente = null, error = null;
+    lista.forEach(({ nombre, texto }) => {
+      const esTCX = /\.tcx$/i.test(nombre) || /<TrainingCenterDatabase/i.test(texto.slice(0, 2000));
+      const r = esTCX ? leerTCX(texto) : leerCSVActividades(texto);
+      if (r.error) { error = error || r.error; return; }
+      todas = todas.concat(r.actividades);
+      fuente = fuente && fuente !== r.fuente ? 'archivo' : r.fuente;
+    });
+    if (!todas.length) return { error: error || 'Los archivos no traen actividades con calorías.' };
+    const porDia = {};
+    todas.forEach((a) => {
+      if (!porDia[a.fecha]) porDia[a.fecha] = { activas: 0, actividades: [] };
+      porDia[a.fecha].activas += a.kcal;
+      porDia[a.fecha].actividades.push({ nombre: a.nombre.slice(0, 60), kcal: Math.round(a.kcal), estimado: a.estimado });
     });
     const fechas = Object.keys(porDia);
-    if (!fechas.length) return { error: 'El archivo no trae actividades con calorías.' };
     fechas.forEach((fe) => {
       if (!S.dias[fe]) S.dias[fe] = { comidas: [], ejercicio: null };
-      S.dias[fe].ejercicio = { activas: Math.round(porDia[fe].activas), fuente: 'garmin', actividades: porDia[fe].actividades };
+      S.dias[fe].ejercicio = { activas: Math.round(porDia[fe].activas), fuente: fuente || 'archivo', actividades: porDia[fe].actividades };
     });
-    return { actividades: total, dias: fechas.length };
+    return { actividades: todas.length, dias: fechas.length, fuente: fuente || 'archivo' };
+  }
+  function importarGarminCSV(texto) {
+    return importarArchivos([{ nombre: 'actividades.csv', texto }]);
   }
 
   // ---------- Anotar comida ----------
@@ -1307,5 +1389,5 @@
   }
 
   // Para pruebas.
-  window.__mirob = { importarGarminCSV, sugerirMeta, resumen, analizarFotoGemini, analizarTextoGemini, leerJSON, estado: () => S };
+  window.__mirob = { importarGarminCSV, importarArchivos, fechaGarmin, sugerirMeta, resumen, analizarFotoGemini, analizarTextoGemini, leerJSON, estado: () => S };
 })();
