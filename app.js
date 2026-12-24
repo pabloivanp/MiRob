@@ -1219,7 +1219,7 @@
           empezarBienvenida(false);
         } }, '🗑️ Borrar todos mis datos')
       ),
-      h('p', { class: 'cap', text: 'MiRob no envía tus datos a ninguna parte. Si borras los datos de Safari o cambias de teléfono, usa un respaldo para no perderlos.' })
+      h('p', { class: 'cap', text: 'MiRob no envía tus datos a ninguna parte, salvo las fotos o textos que tú mandes a Gemini. Si borras los datos de Safari o cambias de teléfono, usa un respaldo para no perderlos.' })
     );
   }
 
