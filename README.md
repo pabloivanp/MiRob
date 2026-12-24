@@ -31,6 +31,10 @@ MiRob no se conecta directo a estas cuentas. Garmin y TrainingPeaks solo dan con
 - **Strava:** en strava.com, Ajustes › Mi cuenta › Descargar tu cuenta, y elige el archivo `activities.csv` del .zip que llega por correo. Para una sola actividad con GPS, agrega `/export_tcx` a su dirección y elige el `.tcx`. Strava deja vacías las calorías de algunas actividades; esas no se suman.
 - **TrainingPeaks:** en trainingpeaks.com, Settings › Export Data › Workout Summary. Si un entrenamiento no trae calorías, se usa su energía en kJ como estimación (1 kJ ≈ 1 kcal, válido sobre todo en bicicleta con potenciómetro).
 
+### Strava conectado una sola vez
+
+Con un servidor pequeño y gratis en Cloudflare, cada persona puede tocar **Conectar con Strava** una vez y MiRob trae sus calorías cada vez que se abre. La guía para publicarlo está en [`servidor/README.md`](servidor/README.md). El botón aparece cuando `config.js` tiene la dirección del servidor.
+
 ### Apple Watch, Salud del iPhone y Samsung Health
 
 Una página web no puede leer la app Salud del iPhone, Health Connect ni Samsung Health. Hay dos caminos:

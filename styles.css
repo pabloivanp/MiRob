@@ -157,3 +157,4 @@ label.f { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font
 .photo-box img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
 textarea.in { font-size: 16px; resize: vertical; min-height: 96px; font-family: var(--sans); }
 details summary { cursor: pointer; }
+.strava-btn { margin-top: 10px; background: #fc5200; color: #fff; }

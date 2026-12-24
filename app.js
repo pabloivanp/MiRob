@@ -586,7 +586,8 @@
       h('div', { class: 'row', style: 'margin-top:12px' },
         h('button', { class: 'btn soft', type: 'button', onclick: abrirEnergia }, '✍️ Anotar'),
         h('button', { class: 'btn soft', type: 'button', onclick: abrirImportar }, '⌚ Importar')
-      )
+      ),
+      bloqueStrava()
     );
     return card;
   }
@@ -658,7 +659,7 @@
     if (campo || fila.length) { fila.push(campo); filas.push(fila); }
     return filas.filter((f) => f.some((x) => String(x).trim() !== ''));
   }
-  const NOMBRES_FUENTE = { garmin: 'Garmin', strava: 'Strava', trainingpeaks: 'TrainingPeaks', samsung: 'Samsung Health', iphone: 'Salud del iPhone', archivo: 'un archivo' };
+  const NOMBRES_FUENTE = { strava_api: 'Strava', garmin: 'Garmin', strava: 'Strava', trainingpeaks: 'TrainingPeaks', samsung: 'Samsung Health', iphone: 'Salud del iPhone', archivo: 'un archivo' };
 
   function abrirImportar() {
     const file = h('input', { type: 'file', accept: '.csv,.tcx,text/csv,text/plain,application/xml,text/xml', multiple: true, hidden: true });
@@ -692,6 +693,7 @@
         'Vuelve aquí y elige ese archivo.'
       ]),
       pasos('🟧 Strava', [
+        ...(stravaDisponible() ? ['Lo más fácil: toca “Conectar con Strava” en la tarjeta Energía gastada. Se conecta una sola vez y se actualiza solo.'] : []),
         'En strava.com, ve a Ajustes › Mi cuenta › Descargar tu cuenta › Comenzar, y pide la descarga.',
         'Strava te manda un correo con un archivo .zip; puede tardar unas horas.',
         'Abre el .zip y elige aquí el archivo activities.csv.',
@@ -861,6 +863,125 @@
   }
   function importarGarminCSV(texto) {
     return importarArchivos([{ nombre: 'actividades.csv', texto }]);
+  }
+
+  // ---------- Strava conectado (una sola vez) ----------
+  const CONFIG = window.MIROB_CONFIG || {};
+  const SERVIDOR_STRAVA = String(CONFIG.stravaServidor || '').replace(/\/+$/, '');
+  const stravaDisponible = () => /^https:\/\//.test(SERVIDOR_STRAVA);
+  const stravaConectado = () => !!(S.strava && S.strava.refresh_token);
+  let sincronizando = false;
+
+  function conectarStrava() {
+    if (!stravaDisponible()) return;
+    location.href = SERVIDOR_STRAVA + '/auth/start';
+  }
+
+  function leerVueltaDeStrava() {
+    const m = location.hash.match(/^#strava=([A-Za-z0-9_-]+)$/);
+    if (!m) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    let d = null;
+    try {
+      const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+      const txt = typeof TextDecoder === 'function' ? new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))) : decodeURIComponent(escape(bin));
+      d = JSON.parse(txt);
+    } catch (e) { d = null; }
+    if (!d || d.error || !d.refresh_token) {
+      const textos = { rechazado: 'No se conectó Strava porque no diste permiso.', permisos: 'Para leer tus calorías, MiRob necesita permiso para ver tus actividades.' };
+      setTimeout(() => aviso((d && textos[d.error]) || 'No se pudo conectar Strava. Inténtalo de nuevo.'), 300);
+      return;
+    }
+    S.strava = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Number(d.expires_at) || 0, nombre: String(d.nombre || '').slice(0, 40), ultimaSync: 0 };
+    guardar();
+    setTimeout(() => aviso('Strava conectado. Traigo tus calorías…'), 300);
+  }
+
+  async function postServidor(ruta, cuerpo) {
+    const r = await fetch(SERVIDOR_STRAVA + ruta, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    let datos = null;
+    try { datos = await r.json(); } catch (e) { datos = null; }
+    return { status: r.status, ok: r.ok, datos: datos || {} };
+  }
+
+  function desconectadoPorStrava() {
+    S.strava = null;
+    guardar();
+    render();
+    aviso('Strava se desconectó. Vuelve a conectarlo cuando quieras.');
+  }
+
+  async function tokenStrava() {
+    const st = S.strava;
+    if (st.access_token && st.expires_at - 120 > Date.now() / 1000) return st.access_token;
+    const r = await postServidor('/token/refresh', { refresh_token: st.refresh_token });
+    if (r.status === 401) { desconectadoPorStrava(); return null; }
+    if (!r.ok || !r.datos.access_token) throw new Error('refresh');
+    Object.assign(S.strava, { access_token: r.datos.access_token, refresh_token: r.datos.refresh_token || st.refresh_token, expires_at: Number(r.datos.expires_at) || 0 });
+    guardar();
+    return S.strava.access_token;
+  }
+
+  async function sincronizarStrava(forzar) {
+    if (!stravaDisponible() || !stravaConectado() || sincronizando) return;
+    if (!forzar && Date.now() - (S.strava.ultimaSync || 0) < 30 * 60 * 1000) return;
+    sincronizando = true;
+    try {
+      const token = await tokenStrava();
+      if (!token) return;
+      const primera = !S.strava.ultimaSync;
+      const desde = new Date();
+      desde.setHours(0, 0, 0, 0);
+      desde.setDate(desde.getDate() - (primera ? 7 : 1));
+      const r = await postServidor('/calorias', { access_token: token, after: Math.floor(desde.getTime() / 1000) });
+      if (r.status === 401) { desconectadoPorStrava(); return; }
+      if (r.status === 429) { if (forzar) aviso('Strava pidió esperar un rato. Inténtalo más tarde.'); return; }
+      if (!r.ok) throw new Error('calorias');
+      const porDia = {};
+      (r.datos.actividades || []).forEach((a) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(a.fecha) || !(a.kcal > 0)) return;
+        if (!porDia[a.fecha]) porDia[a.fecha] = { activas: 0, actividades: [] };
+        porDia[a.fecha].activas += a.kcal;
+        porDia[a.fecha].actividades.push({ nombre: String(a.nombre || 'Actividad').slice(0, 60), kcal: Math.round(a.kcal), estimado: !!a.estimado });
+      });
+      Object.keys(porDia).forEach((fe) => {
+        if (!S.dias[fe]) S.dias[fe] = { comidas: [], ejercicio: null };
+        const actual = S.dias[fe].ejercicio;
+        // No pisa lo que anotaste a mano o importaste de otra app.
+        if (actual && actual.fuente !== 'strava_api') return;
+        S.dias[fe].ejercicio = { activas: Math.round(porDia[fe].activas), fuente: 'strava_api', actividades: porDia[fe].actividades };
+      });
+      S.strava.ultimaSync = Date.now();
+      guardar();
+      if (document.getElementById('sheet').hidden && !borrador) render();
+      if (forzar) aviso('Calorías de Strava al día.');
+    } catch (e) {
+      if (forzar) aviso('No pude hablar con Strava ahora. Revisa tu conexión.');
+    } finally {
+      sincronizando = false;
+    }
+  }
+
+  async function desconectarStrava() {
+    if (!window.confirm('¿Desconectar Strava de MiRob? Las calorías ya traídas se quedan.')) return;
+    const token = S.strava && S.strava.access_token;
+    S.strava = null;
+    guardar();
+    render();
+    if (token && stravaDisponible()) { try { await postServidor('/auth/revoke', { access_token: token }); } catch (e) { /* nada */ } }
+    aviso('Strava desconectado.');
+  }
+
+  function bloqueStrava() {
+    if (!stravaDisponible()) return null;
+    if (!stravaConectado()) {
+      return h('button', { class: 'btn wide strava-btn', type: 'button', onclick: conectarStrava }, 'Conectar con Strava');
+    }
+    return h('div', { class: 'row', style: 'margin-top:10px' },
+      h('span', { class: 'cap', style: 'flex:1', text: '🟧 Strava conectado' + (S.strava.nombre ? ' (' + S.strava.nombre + ')' : '') + '. Se actualiza al abrir MiRob.' }),
+      h('button', { class: 'btn soft', type: 'button', onclick: () => sincronizarStrava(true) }, 'Actualizar')
+    );
   }
 
   // ---------- Anotar comida ----------
@@ -1328,7 +1449,7 @@
           const d = JSON.parse(String(r.result || ''));
           if (!d || typeof d !== 'object' || !d.perfil || !d.dias) throw new Error('formato');
           if (!window.confirm('Esto reemplaza todo lo que tienes en este teléfono por el respaldo. ¿Seguir?')) return;
-          S = Object.assign(vacio(), { perfil: d.perfil, dias: d.dias, pesos: Array.isArray(d.pesos) ? d.pesos : [], avisoInicio: true, gemini: S.gemini || null });
+          S = Object.assign(vacio(), { perfil: d.perfil, dias: d.dias, pesos: Array.isArray(d.pesos) ? d.pesos : [], avisoInicio: true, gemini: S.gemini || null, strava: S.strava || null });
           guardar();
           cerrarHoja();
           render();
@@ -1347,6 +1468,9 @@
       ),
       h('button', { class: 'btn soft wide', type: 'button', onclick: () => { cerrarHoja(); empezarBienvenida(true); } }, '✏️ Cambiar mis datos y mi límite'),
       h('label', { class: 'switch card' }, h('span', {}, 'Sumar a mi límite las calorías del ejercicio'), sumar),
+      stravaDisponible() && stravaConectado()
+        ? h('button', { class: 'btn soft wide', type: 'button', onclick: () => { cerrarHoja(); desconectarStrava(); } }, '🟧 Desconectar Strava')
+        : null,
       h('button', { class: 'btn soft wide', type: 'button', onclick: () => { cerrarHoja(); abrirConfigGemini(); } }, claveGemini() ? '✨ Gemini (fotos y texto): clave guardada' : '✨ Activar Gemini para fotos y texto'),
       h('div', { class: 'links' },
         h('button', { class: 'btn soft wide', type: 'button', onclick: exportar }, '💾 Guardar un respaldo'),
@@ -1360,7 +1484,7 @@
           empezarBienvenida(false);
         } }, '🗑️ Borrar todos mis datos')
       ),
-      h('p', { class: 'cap', text: 'MiRob no envía tus datos a ninguna parte, salvo las fotos o textos que tú mandes a Gemini. Si borras los datos de Safari o cambias de teléfono, usa un respaldo para no perderlos.' })
+      h('p', { class: 'cap', text: 'MiRob no envía tus datos a ninguna parte, salvo las fotos o textos que tú mandes a Gemini. Si conectas Strava, MiRob le pide tus actividades para traer las calorías. Si borras los datos de Safari o cambias de teléfono, usa un respaldo para no perderlos.' })
     );
   }
 
@@ -1456,12 +1580,15 @@
     } catch (e) { /* nada */ }
   })();
 
+  leerVueltaDeStrava();
   render();
+  sincronizarStrava(false);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizarStrava(false); });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 
   // Para pruebas.
-  window.__mirob = { numeroDeTexto, importarGarminCSV, importarArchivos, fechaGarmin, sugerirMeta, resumen, analizarFotoGemini, analizarTextoGemini, leerJSON, estado: () => S };
+  window.__mirob = { sincronizarStrava, numeroDeTexto, importarGarminCSV, importarArchivos, fechaGarmin, sugerirMeta, resumen, analizarFotoGemini, analizarTextoGemini, leerJSON, estado: () => S };
 })();
