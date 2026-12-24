@@ -1,6 +1,6 @@
 # MiRob
 
-MiRob es una app web para llevar las calorías del día desde el teléfono. Funciona en cualquier teléfono con navegador, sin cuentas y sin servidor: todo lo que anotas queda guardado solo en tu propio teléfono.
+MiRob es una app para controlar tu consumo diario de calorías y no pasarte con los postres. Funciona en cualquier teléfono con navegador, sin cuentas y sin servidor: todo lo que anotas queda guardado solo en tu propio teléfono.
 
 ## Qué hace
 
