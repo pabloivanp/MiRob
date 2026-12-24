@@ -1,6 +1,6 @@
 // MiRob: guarda la app en el teléfono para que abra sin conexión.
 // Sube este número cuando cambies un archivo, para que los teléfonos bajen la versión nueva.
-const CACHE = 'mirob-v5';
+const CACHE = 'mirob-v6';
 const ARCHIVOS = [
   './',
   './index.html',

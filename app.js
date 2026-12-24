@@ -580,7 +580,7 @@
       );
       if (!S.perfil.sumar_ejercicio) card.append(h('p', { class: 'cap', text: 'No se suma a tu límite. Puedes cambiarlo en Ajustes.' }));
     } else {
-      card.append(h('p', { class: 'cap', style: 'font-size:15px', text: 'Anota lo que gastaste entrenando, o tráelo desde Garmin, Strava o TrainingPeaks.' }));
+      card.append(h('p', { class: 'cap', style: 'font-size:15px', text: 'Anota lo que gastaste entrenando, o tráelo desde Garmin, Strava, TrainingPeaks, tu Apple Watch o Samsung Health.' }));
     }
     card.append(
       h('div', { class: 'row', style: 'margin-top:12px' },
@@ -596,8 +596,19 @@
     const inp = h('input', { class: 'in big-in', type: 'text', autocomplete: 'off', inputmode: 'numeric', min: '0', max: '8000', placeholder: '350', value: activasDe(d) || '' });
     const msg = h('p', { class: 'cap msg-bad', hidden: true });
     abrirHoja('Energía gastada hoy',
-      h('p', { class: 'cap', style: 'font-size:15px', text: 'En la app Garmin Connect, la tarjeta de hoy muestra tus “Calorías activas”. Escribe ese número aquí.' }),
+      h('p', { class: 'cap', style: 'font-size:15px', text: 'Escribe tus calorías activas de hoy. Las ves en Garmin Connect (“Calorías activas”), en la app Salud del iPhone o Fitness del Apple Watch (“Energía activa”), o en Samsung Health (“Calorías de actividad”).' }),
       h('label', { class: 'f' }, 'Calorías activas (kcal)', inp),
+      h('button', { class: 'btn soft wide', type: 'button', onclick: async () => {
+        try {
+          const txt = await navigator.clipboard.readText();
+          const v = numeroDeTexto(txt);
+          if (v == null) { msg.textContent = 'Lo copiado no trae un número de calorías.'; msg.hidden = false; return; }
+          inp.value = String(v);
+          msg.hidden = true;
+        } catch (e) {
+          msg.textContent = 'No pude leer lo copiado. Mantén el dedo sobre el campo y elige Pegar.'; msg.hidden = false;
+        }
+      } }, '📋 Pegar lo que copió el atajo'),
       msg,
       h('div', { class: 'row' },
         activasDe(d) ? h('button', { class: 'btn danger', type: 'button', onclick: () => { dia().ejercicio = null; guardar(); cerrarHoja(); render(); } }, 'Quitar') : null,
@@ -613,6 +624,14 @@
       )
     );
     setTimeout(() => inp.focus(), 50);
+  }
+
+  // Saca el primer número de un texto como "412,5 kcal" o "1.234 kcal".
+  function numeroDeTexto(txt) {
+    const m = String(txt || '').match(/\d{1,3}(?:[.,]\d{3})+(?![\d])|\d+(?:[.,]\d+)?/);
+    if (!m) return null;
+    const v = numeroGarmin(m[0]);
+    return v != null && v >= 0 && v <= 8000 ? Math.round(v) : null;
   }
 
   function normalizar(t) {
@@ -639,7 +658,7 @@
     if (campo || fila.length) { fila.push(campo); filas.push(fila); }
     return filas.filter((f) => f.some((x) => String(x).trim() !== ''));
   }
-  const NOMBRES_FUENTE = { garmin: 'Garmin', strava: 'Strava', trainingpeaks: 'TrainingPeaks', archivo: 'un archivo' };
+  const NOMBRES_FUENTE = { garmin: 'Garmin', strava: 'Strava', trainingpeaks: 'TrainingPeaks', samsung: 'Samsung Health', iphone: 'Salud del iPhone', archivo: 'un archivo' };
 
   function abrirImportar() {
     const file = h('input', { type: 'file', accept: '.csv,.tcx,text/csv,text/plain,application/xml,text/xml', multiple: true, hidden: true });
@@ -666,7 +685,7 @@
       h('ol', { class: 'cap', style: 'font-size:14px;padding-left:20px;margin:10px 0 0;display:flex;flex-direction:column;gap:6px' }, items.map((t) => h('li', { text: t })))
     );
     abrirHoja('Traer tu gasto de energía',
-      h('p', { class: 'cap', style: 'font-size:15px', text: 'Garmin, Strava y TrainingPeaks no dejan que una app sin servidor como MiRob se conecte directo a tu cuenta. Lo que sí funciona es descargar tus actividades desde esas apps y elegir el archivo aquí. MiRob suma las calorías de cada día.' }),
+      h('p', { class: 'cap', style: 'font-size:15px', text: 'Garmin, Strava, TrainingPeaks, Apple y Samsung no dejan que una página como MiRob se conecte directo a tu cuenta o a tu reloj. Lo que sí funciona es descargar tus actividades y elegir el archivo aquí, o copiar el número con un atajo. MiRob suma las calorías de cada día.' }),
       pasos('⌚ Garmin Connect', [
         'Entra a connect.garmin.com desde el navegador (en el teléfono, pide la versión de escritorio).',
         'Ve a Actividades › Todas las actividades y toca “Exportar CSV”.',
@@ -682,6 +701,19 @@
         'En trainingpeaks.com, toca tu nombre › Settings › Export Data.',
         'Elige “Workout Summary”, un período de hasta 12 meses, y toca Export.',
         'Elige aquí ese archivo .csv. Si un entrenamiento no trae calorías, MiRob usa su energía en kJ como estimación (sirve sobre todo en bicicleta con potenciómetro).'
+      ]),
+      pasos('🍎 Apple Watch y Salud del iPhone', [
+        'Una página web no puede leer la app Salud, pero un atajo sí. Abre la app Atajos y crea un atajo nuevo.',
+        'Agrega la acción “Buscar muestras de salud”: tipo “Energía activa”, con fecha de inicio “hoy”.',
+        'Agrega “Calcular estadísticas” y elige “Suma”. Después agrega “Copiar al portapapeles”.',
+        'Ponle de nombre “MiRob energía”. Cuando lo uses, abre MiRob, toca Energía gastada › Anotar › Pegar, y Guardar.',
+        'Los nombres de las acciones pueden variar un poco según tu versión de iOS.'
+      ]),
+      pasos('🤖 Samsung Health y Android', [
+        'Una página web no puede leer Health Connect ni Samsung Health directamente.',
+        'Lo más rápido: mira “Calorías de actividad” en Samsung Health y anótalas con Energía gastada › Anotar.',
+        'Para traer varios días: en Samsung Health toca ⋮ › Ajustes › Descargar datos personales. Los archivos quedan en Mis archivos › Descargas › Samsung Health.',
+        'Elige aquí el archivo que tiene “calories_burned” en el nombre.'
       ]),
       h('details', { class: 'card', style: 'padding:14px' },
         h('summary', { style: 'font-weight:600;font-size:15px', text: '🟢 athletedata' }),
@@ -725,9 +757,12 @@
     return 'archivo';
   }
   function leerCSVActividades(texto) {
-    const filas = partirCSV(texto);
+    let filas = partirCSV(texto);
+    // Samsung Health pone una línea con el nombre del archivo antes de los encabezados.
+    if (filas.length > 2 && filas[0].length <= 3 && filas[1].length > filas[0].length) filas = filas.slice(1);
     if (filas.length < 2) return { error: 'El archivo está vacío o no es un archivo de actividades.' };
     const cab = filas[0].map(normalizar);
+    if (cab.some((c) => /calories_burned|active_calorie/.test(c))) return leerSamsung(filas, cab);
     const fuente = detectarFuente(cab);
     const buscar = (pruebas) => {
       for (const p of pruebas) {
@@ -755,6 +790,23 @@
     });
     return { fuente, actividades };
   }
+  function leerSamsung(filas, cab) {
+    const iKcal = cab.findIndex((c) => /active_calorie$/.test(c));
+    const iFecha = ['day_time', 'start_time', 'create_time'].map((n) => cab.findIndex((c) => c === n || c.endsWith('.' + n))).find((i) => i >= 0);
+    if (iKcal < 0 || iFecha == null) return { error: 'Este archivo de Samsung Health no trae calorías de actividad. Elige el que tiene “calories_burned” en el nombre.' };
+    const porDia = {};
+    filas.slice(1).forEach((f) => {
+      const crudo = String(f[iFecha] || '').trim();
+      const n = Number(crudo);
+      const fecha = /^\d{11,}$/.test(crudo) && isFinite(n) ? claveDia(new Date(n)) : fechaGarmin(crudo);
+      const kcal = numeroGarmin(f[iKcal]);
+      if (!fecha || kcal == null || kcal <= 0 || kcal > 15000) return;
+      porDia[fecha] = Math.max(porDia[fecha] || 0, kcal); // un total por día: se usa el mayor
+    });
+    const actividades = Object.keys(porDia).map((fecha) => ({ fecha, nombre: 'Calorías de actividad', kcal: porDia[fecha], estimado: false }));
+    return { fuente: 'samsung', actividades };
+  }
+
   function leerTCX(texto) {
     let doc;
     try {
@@ -1389,6 +1441,21 @@
   });
   setInterval(() => { if (document.visibilityState === 'visible' && document.getElementById('sheet').hidden && !borrador) render(); }, 5 * 60 * 1000);
 
+  // Un atajo puede abrir MiRob con ?activas=350 para anotar la energía de hoy.
+  (function desdeEnlace() {
+    try {
+      const u = new URL(location.href);
+      const v = numeroDeTexto(u.searchParams.get('activas'));
+      if (v == null) return;
+      u.searchParams.delete('activas');
+      history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+      if (!S.perfil) return;
+      dia().ejercicio = { activas: v, fuente: 'iphone', actividades: [] };
+      guardar();
+      setTimeout(() => aviso('Guardé ' + n0(v) + ' kcal de ejercicio de hoy.'), 300);
+    } catch (e) { /* nada */ }
+  })();
+
   render();
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
@@ -1396,5 +1463,5 @@
   }
 
   // Para pruebas.
-  window.__mirob = { importarGarminCSV, importarArchivos, fechaGarmin, sugerirMeta, resumen, analizarFotoGemini, analizarTextoGemini, leerJSON, estado: () => S };
+  window.__mirob = { numeroDeTexto, importarGarminCSV, importarArchivos, fechaGarmin, sugerirMeta, resumen, analizarFotoGemini, analizarTextoGemini, leerJSON, estado: () => S };
 })();
