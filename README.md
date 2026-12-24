@@ -6,11 +6,22 @@ MiRob es una app para controlar tu consumo diario de calorías y no pasarte con 
 
 - **Bienvenida la primera vez:** pide género, estatura, peso y edad (opcional), sugiere un límite diario de calorías y deja fijar el tuyo, más una meta de proteína y un peso meta opcional.
 - **Anillo del día:** calorías consumidas frente al límite, con un punto que marca dónde deberías ir a esta hora. Verde si vas bien, amarillo si vas sobre el ritmo, rojo si pasaste el límite.
-- **Anotar comidas:** desde una lista de alimentos comunes en Chile, o escribiendo cualquier alimento con sus calorías.
+- **Anotar comidas:** desde una lista de alimentos comunes en Chile, escribiendo cualquier alimento con sus calorías, con una foto, o contándole a Gemini qué comiste con tus palabras.
 - **Te caben hoy:** alimentos de la lista que caben en lo que te queda, primero los de más proteína cuando te falta.
 - **Energía gastada:** anota tus calorías activas a mano o importa el CSV de actividades de Garmin Connect. Si quieres, se suman a tu límite del día.
 - **Peso y semana:** registro de peso y un gráfico de los últimos 7 días.
 - **Respaldo:** guarda y carga un archivo con tus datos, para cambiar de teléfono sin perder nada.
+
+## Fotos y texto con Gemini
+
+MiRob puede reconocer la comida de una foto, o de lo que escribes ("almorcé una cazuela con una marraqueta"), y estimar las calorías y la proteína de esa porción. Lo hace con Gemini de Google.
+
+Como MiRob es una página sin servidor, cada persona usa su propia clave de Gemini:
+
+1. Entra a [Google AI Studio](https://aistudio.google.com/apikey) con tu cuenta de Google y crea una clave de API (es gratis, con un límite de usos por día).
+2. En MiRob, toca "Anotar comida" › "Foto" o "Escribe qué comiste", y pega la clave.
+
+La clave queda guardada solo en tu teléfono y no entra en los respaldos. Cada foto o texto viaja directo de tu teléfono a Google. Con la clave gratuita, Google puede usar lo que envías para mejorar sus productos. El resultado es una estimación: MiRob te deja revisar y corregir los números antes de anotar.
 
 ## Garmin
 

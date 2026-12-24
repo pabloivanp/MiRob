@@ -728,6 +728,9 @@
     let elegido = preElegido || null;
     let cantidad = 1;
     let modoOtro = false;
+    let prefill = null; // datos que trajo el análisis de una foto
+    let foto = null; // { url, estado: 'cargando' | 'error', error }
+    let chat = null; // { texto, estado: 'escribiendo' | 'cargando' | 'error', error }
 
     const cuerpo = h('div', { style: 'display:flex;flex-direction:column;gap:14px' });
     const pintar = () => {
@@ -742,22 +745,80 @@
         const kc = h('input', { class: 'in big-in', type: 'text', autocomplete: 'off', inputmode: 'numeric', min: '0', max: '5000', placeholder: '350' });
         const pr = h('input', { class: 'in', type: 'text', autocomplete: 'off', inputmode: 'numeric', min: '0', max: '300', placeholder: '0' });
         const msg = h('p', { class: 'cap msg-bad', hidden: true });
+        if (prefill) {
+          nom.value = prefill.nombre || '';
+          kc.value = prefill.kcal != null ? String(Math.round(prefill.kcal)) : '';
+          pr.value = prefill.prot != null ? String(Math.round(prefill.prot)) : '';
+          cuerpo.append(tarjetaResultadoFoto(prefill));
+        }
         cuerpo.append(
           h('label', { class: 'f' }, '¿Qué comiste?', nom),
           h('div', { class: 'grid2' }, h('label', { class: 'f' }, 'Calorías', kc), h('label', { class: 'f' }, 'Proteína (g)', pr)),
           msg,
           h('div', { class: 'row' },
-            h('button', { class: 'btn soft', type: 'button', onclick: () => { modoOtro = false; pintar(); } }, 'Volver a la lista'),
+            h('button', { class: 'btn soft', type: 'button', onclick: () => { modoOtro = false; prefill = null; pintar(); } }, 'Volver a la lista'),
             h('button', { class: 'btn green', style: 'flex:1', type: 'button', onclick: () => {
               const n = nom.value.trim(), k = numero(kc.value), p = numero(pr.value);
               if (!n) { msg.textContent = 'Escribe qué comiste.'; msg.hidden = false; return; }
               if (k == null || k < 0 || k > 5000) { msg.textContent = 'Escribe las calorías, entre 0 y 5.000.'; msg.hidden = false; return; }
               if (p != null && (p < 0 || p > 300)) { msg.textContent = 'La proteína tiene que estar entre 0 y 300 g.'; msg.hidden = false; return; }
-              agregarComida({ nombre: n.slice(0, 60), kcal: Math.round(k), prot: p ? Math.round(p) : 0, tipo, icono: tipoDe(tipo).icono });
+              agregarComida({ nombre: n.slice(0, 60), kcal: Math.round(k), prot: p ? Math.round(p) : 0, tipo, icono: prefill ? (prefill.url ? '📷' : '💬') : tipoDe(tipo).icono });
             } }, 'Agregar')
           )
         );
-        setTimeout(() => nom.focus(), 50);
+        if (!prefill) setTimeout(() => nom.focus(), 50);
+        return;
+      }
+
+      if (chat) {
+        const area = h('textarea', { class: 'in', rows: '4', maxlength: '1500', placeholder: 'Ej: almorcé una cazuela de vacuno con una marraqueta y una bebida zero', 'aria-label': 'Lo que comiste' });
+        area.value = chat.texto || '';
+        const cargando = chat.estado === 'cargando';
+        if (cargando) area.disabled = true;
+        cuerpo.append(
+          h('p', { class: 'cap', style: 'font-size:15px', text: '💬 Cuéntale a Gemini qué comiste, con tus palabras, y calcula las calorías por ti.' }),
+          area,
+          cargando ? h('p', { class: 'cap', style: 'font-size:15px;text-align:center', text: '🔎 Gemini está calculando…' }) : null,
+          chat.estado === 'error' ? h('p', { class: 'cap msg-bad', style: 'font-size:15px', text: chat.error || 'No se pudo hacer el cálculo.' }) : null,
+          h('div', { class: 'row' },
+            h('button', { class: 'btn soft', type: 'button', disabled: cargando, onclick: () => { chat = null; pintar(); } }, 'Volver a la lista'),
+            chat.clave ? h('button', { class: 'btn soft', type: 'button', onclick: () => abrirConfigGemini(() => abrirAgregar()) }, '🔑 Cambiar clave') : null,
+            h('button', { class: 'btn green', style: 'flex:1', type: 'button', disabled: cargando, onclick: async () => {
+              const txt = area.value.trim();
+              if (txt.length < 3) { chat = { texto: txt, estado: 'error', error: 'Escribe qué comiste.' }; pintar(); return; }
+              chat = { texto: txt, estado: 'cargando' };
+              pintar();
+              try {
+                const r = await analizarTextoGemini(txt);
+                chat = null;
+                prefill = r;
+                modoOtro = true;
+                pintar();
+              } catch (e) {
+                chat = { texto: txt, estado: 'error', error: e && e.message ? e.message : 'No se pudo hacer el cálculo.', clave: !!(e && e.clave) };
+                pintar();
+              }
+            } }, 'Calcular')
+          )
+        );
+        if (!cargando) setTimeout(() => area.focus(), 50);
+        return;
+      }
+
+      if (foto) {
+        const caja = h('div', { class: 'photo-box' });
+        if (foto.url) caja.append(h('img', { src: foto.url, alt: 'Tu foto' }));
+        cuerpo.append(caja);
+        if (foto.estado === 'cargando') {
+          cuerpo.append(h('p', { class: 'cap', style: 'font-size:15px;text-align:center', text: '🔎 Gemini está mirando tu foto…' }));
+        } else {
+          cuerpo.append(h('p', { class: 'cap msg-bad', style: 'font-size:15px', text: foto.error || 'No se pudo analizar la foto.' }));
+          cuerpo.append(h('div', { class: 'row' },
+            h('button', { class: 'btn soft', type: 'button', onclick: () => { foto = null; pintar(); } }, 'Volver a la lista'),
+            foto.clave ? h('button', { class: 'btn soft', type: 'button', onclick: () => abrirConfigGemini(() => abrirAgregar()) }, '🔑 Cambiar clave') : null,
+            h('button', { class: 'btn green', style: 'flex:1', type: 'button', onclick: tomarFoto }, '📷 Otra foto')
+          ));
+        }
         return;
       }
 
@@ -808,12 +869,259 @@
       filtrar();
       cuerpo.append(
         buscar,
-        h('button', { class: 'btn soft wide', type: 'button', onclick: () => { modoOtro = true; pintar(); } }, '✍️ Otro alimento (escribir calorías)'),
+        h('div', { class: 'grid2' },
+          h('button', { class: 'btn green', type: 'button', onclick: tomarFoto }, '📷 Foto'),
+          h('button', { class: 'btn green', type: 'button', onclick: () => {
+            if (!claveGemini()) { abrirConfigGemini(() => abrirAgregar()); return; }
+            chat = { texto: '', estado: 'escribiendo' };
+            pintar();
+          } }, '💬 Escribe qué comiste')
+        ),
+        h('button', { class: 'btn soft wide', type: 'button', onclick: () => { modoOtro = true; prefill = null; pintar(); } }, '✍️ Otro alimento (escribir calorías)'),
         lista
       );
     };
+    function tomarFoto() {
+      if (!claveGemini()) {
+        abrirConfigGemini(() => abrirAgregar());
+        return;
+      }
+      elegirImagen(async (archivo) => {
+        let img;
+        try {
+          img = await prepararImagen(archivo);
+        } catch (e) {
+          foto = { url: null, estado: 'error', error: 'No pude abrir esa imagen. Prueba con otra foto.' };
+          pintar();
+          return;
+        }
+        foto = { url: img.url, estado: 'cargando' };
+        pintar();
+        try {
+          const r = await analizarFotoGemini(img);
+          foto = null;
+          prefill = Object.assign({ url: img.url }, r);
+          modoOtro = true;
+          pintar();
+        } catch (e) {
+          foto = { url: img.url, estado: 'error', error: e && e.message ? e.message : 'No se pudo analizar la foto.', clave: !!(e && e.clave) };
+          pintar();
+        }
+      });
+    }
+
     pintar();
     abrirHoja('Anotar comida', cuerpo);
+  }
+
+  // ---------- Foto de la comida con Gemini ----------
+  // Cada persona usa su propia clave de Gemini, guardada solo en su teléfono.
+  // La foto va directo del teléfono a Google; MiRob no tiene servidor.
+  const MODELO_GEMINI = 'gemini-3.8-flash';
+  const MODELOS_RESPALDO = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+
+  function claveGemini() {
+    return S.gemini && S.gemini.clave ? String(S.gemini.clave) : '';
+  }
+
+  function abrirConfigGemini(alListo) {
+    const g = S.gemini || {};
+    const clave = h('input', { class: 'in', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Pega aquí tu clave', 'aria-label': 'Clave de Gemini' });
+    clave.value = g.clave || '';
+    const modelo = h('input', { class: 'in', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: MODELO_GEMINI, 'aria-label': 'Modelo de Gemini' });
+    modelo.value = g.modelo || '';
+    const msg = h('p', { class: 'cap msg-bad', hidden: true });
+    abrirHoja('Calcular comida con Gemini',
+      h('p', { class: 'cap', style: 'font-size:15px', text: 'Para reconocer la comida de una foto o de lo que escribes, MiRob usa Gemini de Google. Necesitas tu propia clave, que es gratis:' }),
+      h('ol', { class: 'cap', style: 'font-size:15px;padding-left:20px;margin:0;display:flex;flex-direction:column;gap:6px' },
+        h('li', {}, 'Entra a ', h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Google AI Studio'), ' con tu cuenta de Google.'),
+        h('li', { text: 'Toca “Create API key” (Crear clave de API).' }),
+        h('li', { text: 'Copia la clave y pégala aquí.' })
+      ),
+      h('label', { class: 'f' }, 'Tu clave de Gemini', clave),
+      h('details', { class: 'cap' },
+        h('summary', { text: 'Opciones avanzadas' }),
+        h('label', { class: 'f', style: 'margin-top:8px' }, 'Modelo (déjalo vacío si no sabes)', modelo)
+      ),
+      msg,
+      h('p', { class: 'cap', text: '🔒 La clave queda guardada solo en este teléfono y no entra en los respaldos. Cada foto o texto se envía directo a Google para analizarlo. Con la clave gratuita, Google puede usarlos para mejorar sus productos y hay un límite de usos por día.' }),
+      h('div', { class: 'row' },
+        g.clave ? h('button', { class: 'btn danger', type: 'button', onclick: () => { S.gemini = null; guardar(); cerrarHoja(); aviso('Quité tu clave de Gemini.'); } }, 'Quitar clave') : null,
+        h('button', { class: 'btn green', style: 'flex:1', type: 'button', onclick: () => {
+          const c = clave.value.trim();
+          if (c.length < 20 || /\s/.test(c)) { msg.textContent = 'Esa clave no parece completa. Cópiala de nuevo desde Google AI Studio.'; msg.hidden = false; return; }
+          S.gemini = { clave: c, modelo: modelo.value.trim().replace(/[^a-zA-Z0-9.\-]/g, '') };
+          guardar();
+          cerrarHoja();
+          aviso('Clave guardada. Ya puedes usar fotos y texto.');
+          if (alListo) setTimeout(alListo, 60);
+        } }, 'Guardar clave')
+      )
+    );
+  }
+
+  function elegirImagen(cb) {
+    const inp = h('input', { type: 'file', accept: 'image/*', hidden: true });
+    inp.addEventListener('change', () => {
+      const f = inp.files && inp.files[0];
+      inp.remove();
+      if (f) cb(f);
+    });
+    document.body.append(inp);
+    inp.click();
+  }
+
+  function leerComoDataURL(archivo) {
+    return new Promise((ok, mal) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result || ''));
+      r.onerror = () => mal(new Error('lectura'));
+      r.readAsDataURL(archivo);
+    });
+  }
+
+  // Achica la foto (máx. 1024 px) para que viaje rápido y gaste menos.
+  async function prepararImagen(archivo) {
+    const original = await leerComoDataURL(archivo);
+    if (!/^data:image\//.test(original)) throw new Error('no es imagen');
+    let url = original;
+    try {
+      const im = await new Promise((ok, mal) => {
+        const i = new Image();
+        i.onload = () => ok(i);
+        i.onerror = () => mal(new Error('imagen'));
+        i.src = original;
+      });
+      const lado = Math.max(im.naturalWidth || im.width, im.naturalHeight || im.height);
+      const esc = lado > 1024 ? 1024 / lado : 1;
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round((im.naturalWidth || im.width) * esc));
+      cv.height = Math.max(1, Math.round((im.naturalHeight || im.height) * esc));
+      const ctx = cv.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(im, 0, 0, cv.width, cv.height);
+        const chica = cv.toDataURL('image/jpeg', 0.82);
+        if (/^data:image\/jpeg;base64,/.test(chica) && chica.length > 100) url = chica;
+      }
+    } catch (e) { /* se usa la original */ }
+    const m = url.match(/^data:([^;]+);base64,(.*)$/);
+    if (!m) throw new Error('formato');
+    if (m[2].length > 15 * 1024 * 1024) throw new Error('muy grande');
+    return { url, mime: m[1], base64: m[2] };
+  }
+
+  function errorGemini(texto, esClave) {
+    const e = new Error(texto);
+    e.clave = !!esClave;
+    return e;
+  }
+
+  const PROMPT_FOTO = [
+    'Eres nutricionista. Mira la foto y reconoce la comida o bebida que se ve, con la porción que aparece en la foto.',
+    'Estima las calorías (kcal) y la proteína (g) de toda esa porción. Si hay varios alimentos, súmalos.',
+    'Usa nombres en español de Chile cuando corresponda (por ejemplo: marraqueta, palta, porotos, once).',
+    'Si la foto no muestra comida, usa es_comida = false.',
+    'Responde solo con JSON con esta forma:',
+    '{"es_comida": true, "nombre": "nombre corto del plato", "porcion": "porción estimada, por ejemplo 1 plato de 300 g", "kcal": 450, "proteina_g": 25, "confianza": "alta|media|baja", "alimentos": [{"nombre": "...", "porcion": "...", "kcal": 0, "proteina_g": 0}], "nota": "una frase corta con lo que podría cambiar el cálculo"}'
+  ].join('\n');
+
+  function leerJSON(texto) {
+    const limpio = String(texto || '').replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim();
+    try { return JSON.parse(limpio); } catch (e) { /* sigue */ }
+    const a = limpio.indexOf('{'), b = limpio.lastIndexOf('}');
+    if (a >= 0 && b > a) return JSON.parse(limpio.slice(a, b + 1));
+    throw new Error('json');
+  }
+
+  function analizarFotoGemini(img) {
+    return consultarGemini([{ inline_data: { mime_type: img.mime, data: img.base64 } }, { text: PROMPT_FOTO }]);
+  }
+
+  const PROMPT_TEXTO = [
+    'Eres nutricionista. La persona te cuenta con sus palabras lo que comió o bebió.',
+    'Reconoce cada alimento y su porción. Si no dice la porción, usa una porción normal para un adulto en Chile y dila.',
+    'Estima las calorías (kcal) y la proteína (g) de cada alimento y el total. Entiende palabras chilenas (marraqueta, hallulla, once, completo, sopaipilla, palta, porotos, chorrillana, etc.).',
+    'Si el texto no habla de comida o bebida, usa es_comida = false.',
+    'Responde solo con JSON con esta forma:',
+    '{"es_comida": true, "nombre": "nombre corto de todo lo que comió", "porcion": "resumen de las porciones", "kcal": 450, "proteina_g": 25, "confianza": "alta|media|baja", "alimentos": [{"nombre": "...", "porcion": "...", "kcal": 0, "proteina_g": 0}], "nota": "una frase corta con lo que podría cambiar el cálculo"}',
+    '',
+    'Lo que comió:'
+  ].join('\n');
+
+  function analizarTextoGemini(texto) {
+    return consultarGemini([{ text: PROMPT_TEXTO + '\n' + String(texto).slice(0, 1500) }]);
+  }
+
+  async function consultarGemini(partesPedido) {
+    const clave = claveGemini();
+    if (!clave) throw errorGemini('Falta tu clave de Gemini.', true);
+    const elegido = S.gemini && S.gemini.modelo ? S.gemini.modelo : MODELO_GEMINI;
+    const modelos = [elegido].concat(MODELOS_RESPALDO.filter((m) => m !== elegido));
+    const cuerpo = JSON.stringify({
+      contents: [{ parts: partesPedido }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+    });
+    let ultimo = null;
+    for (const modelo of modelos) {
+      let res;
+      try {
+        res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': clave },
+          body: cuerpo
+        });
+      } catch (e) {
+        throw errorGemini('No hay conexión a internet, o Google no respondió. Inténtalo de nuevo.');
+      }
+      let datos = null;
+      try { datos = await res.json(); } catch (e) { datos = null; }
+      if (res.status === 404) { ultimo = errorGemini('Ese modelo de Gemini no está disponible.'); continue; }
+      if (res.status === 400 && datos && datos.error && /api key/i.test(datos.error.message || '')) throw errorGemini('Google no aceptó tu clave. Revisa que la copiaste completa.', true);
+      if (res.status === 401 || res.status === 403) throw errorGemini('Google no aceptó tu clave. Revisa que la copiaste completa o crea una nueva.', true);
+      if (res.status === 429) throw errorGemini('Llegaste al límite de usos de tu clave por ahora. Prueba más tarde o anota la comida a mano.');
+      if (!res.ok) throw errorGemini('Google respondió con un error (' + res.status + '). Inténtalo de nuevo en un rato.');
+      const partes = datos && datos.candidates && datos.candidates[0] && datos.candidates[0].content && datos.candidates[0].content.parts;
+      const texto = (partes || []).filter((x) => x && typeof x.text === 'string' && !x.thought).map((x) => x.text).join('');
+      if (!texto) throw errorGemini('Gemini no pudo hacer el cálculo. Prueba de nuevo o anótalo a mano.');
+      let r;
+      try { r = leerJSON(texto); } catch (e) { throw errorGemini('No entendí la respuesta de Gemini. Prueba de nuevo.'); }
+      if (r.es_comida === false) throw errorGemini('Gemini no reconoció comida ahí. Prueba de nuevo.');
+      const kcal = Number(r.kcal);
+      if (!isFinite(kcal) || kcal < 0 || kcal > 5000) throw errorGemini('Gemini no pudo estimar las calorías. Anótala a mano.');
+      const prot = Number(r.proteina_g);
+      return {
+        nombre: String(r.nombre || 'Comida').slice(0, 60),
+        porcion: String(r.porcion || '').slice(0, 80),
+        kcal: Math.round(kcal),
+        prot: isFinite(prot) && prot >= 0 && prot <= 300 ? Math.round(prot) : 0,
+        confianza: ['alta', 'media', 'baja'].includes(r.confianza) ? r.confianza : 'media',
+        alimentos: (Array.isArray(r.alimentos) ? r.alimentos : []).slice(0, 8).map((a) => ({
+          nombre: String((a && a.nombre) || '').slice(0, 60),
+          porcion: String((a && a.porcion) || '').slice(0, 60),
+          kcal: Math.round(Number(a && a.kcal) || 0)
+        })).filter((a) => a.nombre),
+        nota: String(r.nota || '').slice(0, 200)
+      };
+    }
+    throw ultimo || errorGemini('No se pudo hacer el cálculo.');
+  }
+
+  function tarjetaResultadoFoto(r) {
+    return h('div', { class: 'suggest' },
+      h('div', { class: 'row', style: 'flex-wrap:nowrap;align-items:flex-start' },
+        r.url ? h('img', { src: r.url, alt: '', style: 'width:72px;height:72px;object-fit:cover;border-radius:12px;flex:0 0 auto' }) : null,
+        h('div', { style: 'min-width:0' },
+          h('div', { style: 'font-weight:600', text: (r.url ? '📷 ' : '💬 ') + r.nombre }),
+          r.porcion ? h('div', { class: 'cap', text: r.porcion }) : null,
+          h('div', { class: 'cap', text: 'Estimación de Gemini · confianza ' + r.confianza })
+        )
+      ),
+      r.alimentos && r.alimentos.length > 1
+        ? h('ul', { class: 'cap', style: 'margin:0;padding-left:18px' }, r.alimentos.map((a) => h('li', { text: a.nombre + (a.porcion ? ' (' + a.porcion + ')' : '') + ' · ' + n0(a.kcal) + ' kcal' })))
+        : null,
+      r.nota ? h('p', { class: 'cap', text: r.nota }) : null,
+      h('p', { class: 'cap', text: 'Revisa los números y cámbialos si algo no calza antes de agregar.' })
+    );
   }
 
   function agregarComida(c) {
@@ -879,7 +1187,7 @@
           const d = JSON.parse(String(r.result || ''));
           if (!d || typeof d !== 'object' || !d.perfil || !d.dias) throw new Error('formato');
           if (!window.confirm('Esto reemplaza todo lo que tienes en este teléfono por el respaldo. ¿Seguir?')) return;
-          S = Object.assign(vacio(), { perfil: d.perfil, dias: d.dias, pesos: Array.isArray(d.pesos) ? d.pesos : [], avisoInicio: true });
+          S = Object.assign(vacio(), { perfil: d.perfil, dias: d.dias, pesos: Array.isArray(d.pesos) ? d.pesos : [], avisoInicio: true, gemini: S.gemini || null });
           guardar();
           cerrarHoja();
           render();
@@ -898,6 +1206,7 @@
       ),
       h('button', { class: 'btn soft wide', type: 'button', onclick: () => { cerrarHoja(); empezarBienvenida(true); } }, '✏️ Cambiar mis datos y mi límite'),
       h('label', { class: 'switch card' }, h('span', {}, 'Sumar a mi límite las calorías del ejercicio'), sumar),
+      h('button', { class: 'btn soft wide', type: 'button', onclick: () => { cerrarHoja(); abrirConfigGemini(); } }, claveGemini() ? '✨ Gemini (fotos y texto): clave guardada' : '✨ Activar Gemini para fotos y texto'),
       h('div', { class: 'links' },
         h('button', { class: 'btn soft wide', type: 'button', onclick: exportar }, '💾 Guardar un respaldo'),
         h('button', { class: 'btn soft wide', type: 'button', onclick: () => archivo.click() }, '📂 Cargar un respaldo'),
@@ -998,5 +1307,5 @@
   }
 
   // Para pruebas.
-  window.__mirob = { importarGarminCSV, sugerirMeta, resumen, estado: () => S };
+  window.__mirob = { importarGarminCSV, sugerirMeta, resumen, analizarFotoGemini, analizarTextoGemini, leerJSON, estado: () => S };
 })();
