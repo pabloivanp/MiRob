@@ -683,6 +683,13 @@
         'Elige “Workout Summary”, un período de hasta 12 meses, y toca Export.',
         'Elige aquí ese archivo .csv. Si un entrenamiento no trae calorías, MiRob usa su energía en kJ como estimación (sirve sobre todo en bicicleta con potenciómetro).'
       ]),
+      h('details', { class: 'card', style: 'padding:14px' },
+        h('summary', { style: 'font-weight:600;font-size:15px', text: '🟢 athletedata' }),
+        h('p', { class: 'cap', style: 'font-size:14px;margin:10px 0 0' },
+          'athletedata junta en una cuenta tus datos de Garmin, TrainingPeaks y otras apps, y los conecta con asistentes como Claude. Es un servicio pagado con prueba gratis. MiRob todavía no puede leer tu cuenta de athletedata directamente. Para crear una cuenta, entra a ',
+          h('a', { href: 'https://www.athletedata.health/', target: '_blank', rel: 'noopener' }, 'athletedata.health'),
+          '.')
+      ),
       h('button', { class: 'btn green wide', type: 'button', onclick: () => file.click() }, '📄 Elegir archivo (.csv o .tcx)'),
       file,
       msg,
